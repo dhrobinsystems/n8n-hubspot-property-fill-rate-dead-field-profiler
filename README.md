@@ -84,6 +84,8 @@ CRM schemas accumulate dead and redundant custom properties as campaigns, integr
 
 ## Architecture & Node Breakdown
 
+![Workflow Overview](./assets/workflow-overview.png)
+
 ### ASCII Flow Diagram
 
 ```text
