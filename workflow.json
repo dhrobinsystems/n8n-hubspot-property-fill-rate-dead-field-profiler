@@ -1,0 +1,619 @@
+{
+  "name": "n8n-hubspot-property-fill-rate-dead-field-profiler",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 3 1 * *"
+            }
+          ]
+        }
+      },
+      "id": "node-monthly-schedule-trigger",
+      "name": "Monthly Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        240
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "node-manual-test-trigger",
+      "name": "Manual / Test Run Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-dry-run",
+              "name": "dryRun",
+              "value": "={{ $env.DRY_RUN === undefined ? true : ($env.DRY_RUN === 'true' ||$env.DRY_RUN === true) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-test-prefix",
+              "name": "testRecordPrefix",
+              "value": "={{ $env.TEST_RECORD_PREFIX || 'zzz_TEST_' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-exclude-test",
+              "name": "excludeTestRecords",
+              "value": "={{ $env.EXCLUDE_TEST_RECORDS === undefined ? true : ($env.EXCLUDE_TEST_RECORDS === 'true' ||$env.EXCLUDE_TEST_RECORDS === true) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-sample-limit",
+              "name": "sampleLimitPerObject",
+              "value": "={{ Number($env.SAMPLE_LIMIT_PER_OBJECT || 500) }}",
+              "type": "number"
+            },
+            {
+              "id": "cfg-dead-threshold",
+              "name": "deadFieldThresholdPct",
+              "value": "={{ Number($env.DEAD_FIELD_THRESHOLD_PCT || 0) }}",
+              "type": "number"
+            },
+            {
+              "id": "cfg-low-threshold",
+              "name": "lowFillThresholdPct",
+              "value": "={{ Number($env.LOW_FILL_THRESHOLD_PCT || 15) }}",
+              "type": "number"
+            },
+            {
+              "id": "cfg-dup-similarity",
+              "name": "duplicateSimilarityThreshold",
+              "value": "={{ Number($env.DUPLICATE_SIMILARITY_THRESHOLD || 0.72) }}",
+              "type": "number"
+            },
+            {
+              "id": "cfg-max-retries",
+              "name": "maxRetries",
+              "value": "={{ Number($env.MAX_RETRIES || 4) }}",
+              "type": "number"
+            },
+            {
+              "id": "cfg-base-backoff-ms",
+              "name": "baseBackoffMs",
+              "value": "={{ Number($env.BASE_BACKOFF_MS || 1200) }}",
+              "type": "number"
+            },
+            {
+              "id": "cfg-slack-enabled",
+              "name": "slackAlertEnabled",
+              "value": "={{ $env.SLACK_ALERT_ENABLED === undefined ? false : ($env.SLACK_ALERT_ENABLED === 'true' ||$env.SLACK_ALERT_ENABLED === true) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-slack-channel",
+              "name": "slackChannelName",
+              "value": "={{ $env.SLACK_CHANNEL_NAME || 'YOUR_SLACK_CHANNEL_NAME' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-webhook-url",
+              "name": "reportWebhookUrl",
+              "value": "={{ $env.REPORT_WEBHOOK_URL || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-run-id",
+              "name": "runId",
+              "value": "={{ 'schema-audit-' + $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-normalize-config",
+      "name": "Normalize Runtime Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        480,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\n\nconst objects = [\n  {\n    objectType: 'contacts',\n    singularLabel: 'Contact',\n    propertiesEndpoint: 'https://api.hubapi.com/crm/v3/properties/contacts',\n    searchEndpoint: 'https://api.hubapi.com/crm/v3/objects/contacts/search'\n  },\n  {\n    objectType: 'companies',\n    singularLabel: 'Company',\n    propertiesEndpoint: 'https://api.hubapi.com/crm/v3/properties/companies',\n    searchEndpoint: 'https://api.hubapi.com/crm/v3/objects/companies/search'\n  },\n  {\n    objectType: 'deals',\n    singularLabel: 'Deal',\n    propertiesEndpoint: 'https://api.hubapi.com/crm/v3/properties/deals',\n    searchEndpoint: 'https://api.hubapi.com/crm/v3/objects/deals/search'\n  }\n];\n\nreturn objects.map((obj) => ({\n  json: {\n    ...cfg,\n    ...obj\n  }\n}));"
+      },
+      "id": "node-expand-objects",
+      "name": "Expand CRM Object Targets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.propertiesEndpoint }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "node-fetch-properties",
+      "name": "Fetch HubSpot Property Definitions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        220
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "YOUR_HUBSPOT_CREDENTIAL_ID",
+          "name": "YOUR_HUBSPOT_CREDENTIAL"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawItems = $input.all();\nconst targetItems =$('Expand CRM Object Targets').all();\nconst validRows = [];\n\nfor (let idx = 0; idx < rawItems.length; idx++) {\n  const item = rawItems[idx];\n  const targetMeta = (targetItems[idx] && targetItems[idx].json) ? targetItems[idx].json : {};\n\n  if (!item.json || item.json.error || !Array.isArray(item.json.results)) {\n    validRows.push({\n      json: {\n        ...targetMeta,\n        objectType: targetMeta.objectType || 'unknown',\n        singularLabel: targetMeta.singularLabel || 'Object',\n        fetchError: true,\n        errorDetail: (item.json && item.json.error) ? item.json.error : 'Missing results array',\n        totalPropertiesReturned: 0,\n        customPropertyCount: 0,\n        customProperties: []\n      }\n    });\n    continue;\n  }\n\n  const props = item.json.results;\n  const customProps = props.filter((p) => {\n    const isHubSpotDefined = Boolean(p.hubspotDefined);\n    const isReadOnly = Boolean(p.modificationMetadata && p.modificationMetadata.readOnlyValue === true);\n    const isCalculated = Boolean(p.calculated);\n    return !isHubSpotDefined && !isReadOnly && !isCalculated;\n  });\n\n  validRows.push({\n    json: {\n      ...targetMeta,\n      fetchError: false,\n      totalPropertiesReturned: props.length,\n      customPropertyCount: customProps.length,\n      customProperties: customProps.map((p) => ({\n        name: p.name,\n        label: p.label || p.name,\n        type: p.type || 'string',\n        fieldType: p.fieldType || 'text',\n        groupName: p.groupName || 'ungrouped',\n        description: p.description || '',\n        createdAt: p.createdAt || null,\n        updatedAt: p.updatedAt || null,\n        archived: Boolean(p.archived)\n      }))\n    }\n  });\n}\n\nreturn validRows;"
+      },
+      "id": "node-filter-custom-props",
+      "name": "Filter Custom Schema Properties",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map((i) => i.json);\nconst cfg =$('Normalize Runtime Config').first().json;\nconst batches = [];\n\nfor (const row of rows) {\n  const propNames = (row.customProperties || []).map((p) => p.name);\n  const chunkSize = 75;\n  if (propNames.length === 0) {\n    batches.push({\n      json: {\n        ...cfg,\n        objectType: row.objectType,\n        singularLabel: row.singularLabel,\n        searchEndpoint: row.searchEndpoint,\n        batchIndex: 0,\n        propertyChunk: [],\n        customProperties: []\n      }\n    });\n    continue;\n  }\n\n  for (let i = 0; i < propNames.length; i += chunkSize) {\n    batches.push({\n      json: {\n        ...cfg,\n        objectType: row.objectType,\n        singularLabel: row.singularLabel,\n        searchEndpoint: row.searchEndpoint,\n        batchIndex: Math.floor(i / chunkSize),\n        propertyChunk: propNames.slice(i, i + chunkSize),\n        customProperties: row.customProperties\n      }\n    });\n  }\n}\n\nreturn batches;"
+      },
+      "id": "node-build-search-batches",
+      "name": "Build CRM Sample Batches",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.searchEndpoint }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ limit: Math.min(Math.max(Number($json.sampleLimitPerObject || 200), 1), 200), properties:$json.propertyChunk, filterGroups: [] }) }}",
+        "options": {
+          "timeout": 25000
+        }
+      },
+      "id": "node-search-crm-records",
+      "name": "Sample CRM Object Records",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1700,
+        220
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "YOUR_HUBSPOT_CREDENTIAL_ID",
+          "name": "YOUR_HUBSPOT_CREDENTIAL"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const searchItems = $input.all();\nconst batchItems = $('Build CRM Sample Batches').all().map((b) => b.json);\nconst cfg =$('Normalize Runtime Config').first().json;\n\nconst tokenize = (str) => {\n  return String(str || '')\n    .toLowerCase()\n    .replace(/([a-z])([A-Z])/g, '$1 $2')\n    .replace(/[^a-z0-9]+/g, ' ')\n    .trim()\n    .split(/\\s+/)\n    .filter((t) => t.length > 1 && !['is', 'the', 'of', 'for', 'and', 'to', 'id', 'num', 'no', 'val'].includes(t));\n};\n\nconst jaccard = (aTokens, bTokens) => {\n  const setA = new Set(aTokens);\n  const setB = new Set(bTokens);\n  if (setA.size === 0 || setB.size === 0) return 0;\n  let intersection = 0;\n  for (const token of setA) {\n    if (setB.has(token)) intersection++;\n  }\n  const union = setA.size + setB.size - intersection;\n  return union === 0 ? 0 : intersection / union;\n};\n\nconst groupedByObject = new Map();\n\nfor (let idx = 0; idx < searchItems.length; idx++) {\n  const resp = searchItems[idx].json;\n  const meta = batchItems[idx] || {};\n  const objType = meta.objectType || 'unknown';\n\n  if (!groupedByObject.has(objType)) {\n    groupedByObject.set(objType, {\n      objectType: objType,\n      singularLabel: meta.singularLabel || objType,\n      customProperties: meta.customProperties || [],\n      records: [],\n      errors: []\n    });\n  }\n\n  const bucket = groupedByObject.get(objType);\n  if (!resp || resp.error || !Array.isArray(resp.results)) {\n    bucket.errors.push((resp && resp.error) ? resp.error : 'Invalid or empty search response');\n    continue;\n  }\n\n  const testPrefix = String(cfg.testRecordPrefix || 'zzz_TEST_');\n  for (const rec of resp.results) {\n    const props = (rec && rec.properties) ? rec.properties : {};\n    const fieldValues = Object.values(props).filter((v) => typeof v === 'string');\n    const isSyntheticTest = Boolean(cfg.excludeTestRecords) && testPrefix.length > 0 && fieldValues.some((v) => v.includes(testPrefix));\n    if (!isSyntheticTest) {\n      bucket.records.push(props);\n    }\n  }\n}\n\nconst objectReports = [];\n\nfor (const [objType, bucket] of groupedByObject.entries()) {\n  const totalSampled = bucket.records.length;\n  const propStats = [];\n\n  for (const prop of bucket.customProperties) {\n    let nonEmptyCount = 0;\n    const distinctValues = new Set();\n\n    for (const recProps of bucket.records) {\n      const val = recProps[prop.name];\n      const isFilled = val !== undefined && val !== null && String(val).trim() !== '';\n      if (isFilled) {\n        nonEmptyCount++;\n        if (distinctValues.size < 50) {\n          distinctValues.add(String(val).trim().toLowerCase());\n        }\n      }\n    }\n\n    const fillRatePct = totalSampled > 0 ? Number(((nonEmptyCount / totalSampled) * 100).toFixed(2)) : 0;\n    let classification = 'HEALTHY';\n    if (fillRatePct <= Number(cfg.deadFieldThresholdPct ?? 0)) {\n      classification = 'DEAD_FIELD';\n    } else if (fillRatePct < Number(cfg.lowFillThresholdPct ?? 15)) {\n      classification = 'LOW_FILL';\n    }\n\n    propStats.push({\n      objectType: objType,\n      name: prop.name,\n      label: prop.label,\n      type: prop.type,\n      fieldType: prop.fieldType,\n      groupName: prop.groupName,\n      archived: prop.archived,\n      sampledRecords: totalSampled,\n      populatedRecords: nonEmptyCount,\n      fillRatePct,\n      distinctSampleValues: distinctValues.size,\n      classification,\n      tokens: tokenize(`${prop.name} ${prop.label}`)\n    });\n  }\n\n  const duplicateCandidates = [];\n  const simThreshold = Number(cfg.duplicateSimilarityThreshold ?? 0.72);\n\n  for (let i = 0; i < propStats.length; i++) {\n    for (let j = i + 1; j < propStats.length; j++) {\n      const a = propStats[i];\n      const b = propStats[j];\n      const score = Number(jaccard(a.tokens, b.tokens).toFixed(2));\n      if (score >= simThreshold) {\n        const deprecationCandidate = a.fillRatePct <= b.fillRatePct ? a : b;\n        const canonicalCandidate = a.fillRatePct <= b.fillRatePct ? b : a;\n        duplicateCandidates.push({\n          objectType: objType,\n          similarityScore: score,\n          propertyA: a.name,\n          fillRateA: a.fillRatePct,\n          propertyB: b.name,\n          fillRateB: b.fillRatePct,\n          recommendedCanonical: canonicalCandidate.name,\n          recommendedDeprecate: deprecationCandidate.name\n        });\n      }\n    }\n  }\n\n  const deadFields = propStats.filter((p) => p.classification === 'DEAD_FIELD').map(({ tokens, ...rest }) => rest);\n  const lowFillFields = propStats.filter((p) => p.classification === 'LOW_FILL').map(({ tokens, ...rest }) => rest);\n  const healthyFields = propStats.filter((p) => p.classification === 'HEALTHY').map(({ tokens, ...rest }) => rest);\n\n  objectReports.push({\n    objectType: objType,\n    singularLabel: bucket.singularLabel,\n    sampledRecords: totalSampled,\n    customPropertyCount: propStats.length,\n    deadFieldCount: deadFields.length,\n    lowFillFieldCount: lowFillFields.length,\n    healthyFieldCount: healthyFields.length,\n    duplicateCandidateCount: duplicateCandidates.length,\n    errorCount: bucket.errors.length,\n    deadFields,\n    lowFillFields,\n    healthyFields,\n    duplicateCandidates\n  });\n}\n\nreturn objectReports.map((rep) => ({ json: rep }));"
+      },
+      "id": "node-profile-fill-rates",
+      "name": "Calculate Fill Rates & Duplicates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1940,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const reports = $input.all().map((i) => i.json);\nconst cfg =$('Normalize Runtime Config').first().json;\n\nconst totalCustomProperties = reports.reduce((acc, r) => acc + (r.customPropertyCount || 0), 0);\nconst totalDeadFields = reports.reduce((acc, r) => acc + (r.deadFieldCount || 0), 0);\nconst totalLowFillFields = reports.reduce((acc, r) => acc + (r.lowFillFieldCount || 0), 0);\nconst totalDuplicateCandidates = reports.reduce((acc, r) => acc + (r.duplicateCandidateCount || 0), 0);\n\nconst markdownLines = [\n  '# HubSpot Property Fill-Rate & Dead-Field Telemetry Report',\n  `- **Run ID:** ${cfg.runId}`,\n  `- **Dry Run Mode:** ${String(cfg.dryRun)}`,\n  `- **Total Custom Properties Audited:** ${totalCustomProperties}`,\n  `- **0% / Dead Properties Flagged:** ${totalDeadFields}`,\n  `- **Low-Fill Properties Flagged:** ${totalLowFillFields}`,\n  `- **Duplicate Property Pairs Detected:** ${totalDuplicateCandidates}`,\n  ''\n];\n\nfor (const r of reports) {\n  markdownLines.push(`## ${r.singularLabel} (${r.objectType})`);\n  markdownLines.push(`Sampled Records: ${r.sampledRecords} | Custom Props: ${r.customPropertyCount} | Dead: ${r.deadFieldCount} | Low-Fill: ${r.lowFillFieldCount} | Duplicate Pairs: ${r.duplicateCandidateCount}`);\n  if (r.deadFields && r.deadFields.length > 0) {\n    markdownLines.push('### Dead Properties (0% Fill)');\n    for (const df of r.deadFields) {\n      markdownLines.push(`- \\`${df.name}\\` (${df.label}) — ${df.fillRatePct}% populated`);\n    }\n  }\n  if (r.duplicateCandidates && r.duplicateCandidates.length > 0) {\n    markdownLines.push('### Duplicate Candidates');\n    for (const dup of r.duplicateCandidates) {\n      markdownLines.push(`- \\`${dup.propertyA}\\` (${dup.fillRateA}%) vs \\`${dup.propertyB}\\` (${dup.fillRateB}%) — similarity ${dup.similarityScore} -> deprecate \\`${dup.recommendedDeprecate}\\`, keep \\`${dup.recommendedCanonical}\\``);\n    }\n  }\n  markdownLines.push('');\n}\n\nreturn [\n  {\n    json: {\n      runId: cfg.runId,\n      dryRun: cfg.dryRun,\n      slackAlertEnabled: cfg.slackAlertEnabled,\n      slackChannelName: cfg.slackChannelName,\n      reportWebhookUrl: cfg.reportWebhookUrl,\n      summary: {\n        totalCustomProperties,\n        totalDeadFields,\n        totalLowFillFields,\n        totalDuplicateCandidates\n      },\n      objectReports: reports,\n      markdownReport: markdownLines.join('\\n'),\n      slackSummaryText: `*HubSpot Schema Telemetry (${cfg.dryRun ? 'DRY RUN' : 'LIVE'})*\\n• Custom Props Audited: *${totalCustomProperties}*\\n• Dead Fields (0%): *${totalDeadFields}*\\n• Low-Fill Fields: *${totalLowFillFields}*\\n• Duplicate Pairs: *${totalDuplicateCandidates}*`\n    }\n  }\n];"
+      },
+      "id": "node-build-telemetry-report",
+      "name": "Build Schema Telemetry Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2180,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-dry-run",
+              "leftValue": "={{ $json.dryRun }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-dry-run-gate",
+      "name": "Dry-Run Safety Gate",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $input.first().json;\nreturn [\n  {\n    json: {\n      status: 'DRY_RUN_COMPLETE',\n      mutationsExecuted: false,\n      runId: payload.runId,\n      summary: payload.summary,\n      markdownReport: payload.markdownReport,\n      objectReports: payload.objectReports\n    }\n  }\n];"
+      },
+      "id": "node-dry-run-output",
+      "name": "Record Dry-Run Artifact",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2680,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-slack-enabled",
+              "leftValue": "={{ $json.slackAlertEnabled }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-slack-channel",
+              "leftValue": "={{ $json.slackChannelName }}",
+              "rightValue": "YOUR_SLACK_CHANNEL_NAME",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-slack-gate",
+      "name": "Check Slack Dispatch Gate",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2680,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "channel": "={{ $json.slackChannelName }}",
+        "text": "={{ $json.slackSummaryText }}",
+        "otherOptions": {}
+      },
+      "id": "node-send-slack-summary",
+      "name": "Send Slack Telemetry Summary",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2940,
+        280
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_SLACK_CREDENTIAL_ID",
+          "name": "YOUR_SLACK_CREDENTIAL"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const reportData = $('Build Schema Telemetry Report').first().json;\nreturn [\n  {\n    json: {\n      status: 'LIVE_REPORT_DISPATCHED',\n      mutationsExecuted: false,\n      runId: reportData.runId,\n      summary: reportData.summary,\n      markdownReport: reportData.markdownReport,\n      objectReports: reportData.objectReports\n    }\n  }\n];"
+      },
+      "id": "node-finalize-live-run",
+      "name": "Finalize Live Telemetry Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3180,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Triggers & Runtime Guardrails\nRuns monthly (`0 3 1 * *`) or on manual trigger. Defaults to `DRY_RUN=true` and excludes synthetic `zzz_TEST_` records so live CRM schemas and production records are never mutated.",
+        "height": 150,
+        "width": 320
+      },
+      "id": "sticky-1",
+      "name": "Sticky Note - Triggers & Safety",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Custom Property & Sample Profiling\nFetches Contact, Company, and Deal property definitions, filters out HubSpot system/read-only/calculated properties, queries CRM records in property batches, calculates fill rates, and scores token similarity for duplicate detection.",
+        "height": 150,
+        "width": 360
+      },
+      "id": "sticky-2",
+      "name": "Sticky Note - Profiling Logic",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1180,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Non-Destructive Deprecation Reporting\nProduces a structured schema report without deleting or archiving HubSpot properties automatically. Human revops review is required before deprecating fields.",
+        "height": 150,
+        "width": 340
+      },
+      "id": "sticky-3",
+      "name": "Sticky Note - Deprecation Policy",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2380,
+        520
+      ]
+    }
+  ],
+  "connections": {
+    "Monthly Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Runtime Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual / Test Run Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Runtime Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Runtime Config": {
+      "main": [
+        [
+          {
+            "node": "Expand CRM Object Targets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand CRM Object Targets": {
+      "main": [
+        [
+          {
+            "node": "Fetch HubSpot Property Definitions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch HubSpot Property Definitions": {
+      "main": [
+        [
+          {
+            "node": "Filter Custom Schema Properties",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Filter Custom Schema Properties",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Custom Schema Properties": {
+      "main": [
+        [
+          {
+            "node": "Build CRM Sample Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build CRM Sample Batches": {
+      "main": [
+        [
+          {
+            "node": "Sample CRM Object Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample CRM Object Records": {
+      "main": [
+        [
+          {
+            "node": "Calculate Fill Rates & Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Calculate Fill Rates & Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Fill Rates & Duplicates": {
+      "main": [
+        [
+          {
+            "node": "Build Schema Telemetry Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Schema Telemetry Report": {
+      "main": [
+        [
+          {
+            "node": "Dry-Run Safety Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dry-Run Safety Gate": {
+      "main": [
+        [
+          {
+            "node": "Record Dry-Run Artifact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Slack Dispatch Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Slack Dispatch Gate": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Telemetry Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize Live Telemetry Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Slack Telemetry Summary": {
+      "main": [
+        [
+          {
+            "node": "Finalize Live Telemetry Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize Live Telemetry Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "revops",
+      "createdAt": "2026-11-01T00:00:00.000Z",
+      "updatedAt": "2026-11-01T00:00:00.000Z"
+    },
+    {
+      "name": "hubspot",
+      "createdAt": "2026-11-01T00:00:00.000Z",
+      "updatedAt": "2026-11-01T00:00:00.000Z"
+    }
+  ],
+  "triggerCount": 2,
+  "updatedAt": "2026-11-30T00:00:00.000Z",
+  "versionId": "1.0.1"
+}

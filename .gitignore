@@ -1,0 +1,24 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Credentials & local secrets
+*.pem
+*.key
+*.p12
+credentials.json
+secrets.json
+
+# Test & local run artifacts
+test-output/
+tmp/
+*.log
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
